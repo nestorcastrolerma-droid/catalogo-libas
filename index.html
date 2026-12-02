@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Catálogo Libas (conectado al Inventario)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #f7ecec;
+    color: #2b2118;
+    display: flex;
+    justify-content: center;
+  }
+  .phone {
+    width: 100%;
+    max-width: 430px;
+    min-height: 100vh;
+    background: #fdf7f6;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: #c96f7e;
+    color: #fff;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  header .logo {
+    height: 42px; width: auto; flex: 0 0 auto; display: block;
+    background: #fff; padding: 3px 6px; border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.18);
+  }
+  header .search {
+    flex: 1;
+    background: rgba(255,255,255,.18);
+    border-radius: 20px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #fff;
+    border: none;
+    outline: none;
+  }
+  header .search::placeholder { color: rgba(255,255,255,.75); }
+  main { padding: 14px 14px 90px; }
+  .filters { display: flex; gap: 8px; margin-bottom: 4px; }
+  .filters select {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid #e5ddd2;
+    background: #fff;
+    color: #2b2118;
+    font-size: 12px;
+    outline: none;
+  }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; }
+  .chip {
+    background: #fff; border: 1px solid #e5ddd2; border-radius: 16px;
+    padding: 7px 14px; font-size: 12px; white-space: nowrap; color: #6b5b4d;
+  }
+  .chip.active { background: #c96f7e; color: #fff; border-color: #c96f7e; }
+  .section-title { font-size: 16px; font-weight: 700; margin: 6px 0 10px; color: #a84e5c; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card {
+    background: #fff; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 2px 8px rgba(60,40,20,.08);
+    display: flex; flex-direction: column;
+  }
+  .card .img {
+    height: 110px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 44px;
+    background: linear-gradient(135deg, #f6e3e7, #eed5dc);
+    position: relative;
+  }
+  .card .img img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+  .card .body { padding: 10px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .card .name { font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .card .cat { font-size: 11px; color: #9a8a7a; }
+  .card .row { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .price { font-size: 14px; font-weight: 700; color: #a84e5c; }
+  .badge { font-size: 10px; padding: 3px 8px; border-radius: 10px; font-weight: 600; }
+  .badge.ok { background: #e2f4e8; color: #1e7d46; }
+  .badge.low { background: #fdf0d5; color: #a06a12; }
+  .badge.out { background: #eee; color: #777; }
+  .btn-wa {
+    background: #25d366; color: #fff; border: none; border-radius: 16px;
+    padding: 8px 10px; font-size: 11px; font-weight: 700; width: 100%;
+    display: block; text-align: center; text-decoration: none;
+  }
+  .btn-wa.disabled { background: #ccc; cursor: not-allowed; }
+  .foot {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 430px; background: #fff; border-top: 1px solid #ecd0d6;
+    padding: 10px 14px; font-size: 11px; color: #a84e5c; text-align: center;
+  }
+  .empty { text-align: center; color: #9a8a7a; font-size: 13px; padding: 40px 0; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header>
+    <img class="logo" src="logo-libas-rosa-transparente.png" alt="Libas" />
+    <input class="search" id="search" placeholder="🔍 Buscar producto…" autocomplete="off" />
+  </header>
+
+  <main>
+    <div class="filters">
+      <select id="comboClase">
+        <option value="">Clase: Todas</option>
+      </select>
+      <select id="comboSubclase">
+        <option value="">Subclase: Todas</option>
+      </select>
+    </div>
+
+    <div class="chips" id="chips"></div>
+
+    <div class="section-title" id="sectionTitle">Productos con existencia</div>
+
+    <div class="grid" id="grid"></div>
+  </main>
+
+  <div class="foot">🧁 Libas · Pedidos y existencias en tiempo real</div>
+</div>
+
+<script>
+/* ============================================================
+   CATÁLOGO — Conectado al inventario (Google Sheet: PuntoVenta / Articulos)
+   Estructura real de columnas (AppSheet → Google Sheets):
+   idArticulo, CodigoBarras, Descripcion, Nota, Talla, ClaseSubClase,
+   Precio, Costo, Existencia, Imagen, Imagen2, CatalagoPDF, Activo, Fecha,
+   Destacado, Stock, ..., ExistenciaReal, ..., TotalVendido, ...
+   ============================================================ */
+let activeChip = 'Todos';
+let claseFiltro = '';
+let activeSubclase = '';
+
+/* FUENTE DE DATOS: Google Sheet (modo google-sheet) o catálogo local */
+const DATA_SOURCE = {
+  mode: 'google-sheet',
+  sheetId: '1oye9YvfaW9RtW4k2Tg1IhM7sHsIgeR2xAMnhvtKPWvw'
+};
+
+/* MAPA DE IMAGENES: nombre de archivo -> fileId de Google Drive (carpeta PuntoVentaLibas/Articulos_Images) */
+let IMG_MAP = {};
+function imgAUrl(ruta) {
+  if (!ruta) return '';
+  if (/^https?:/i.test(ruta)) return ruta;
+  const nombre = String(ruta).split('/').pop();
+  const fid = IMG_MAP[nombre];
+  if (!fid) return '';
+  return 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w400';
+}
+function cargarMapaImagenes() {
+  return fetch('imagenes-drive.json')
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (m) { if (m && typeof m === 'object') IMG_MAP = m; })
+    .catch(function () { /* sin mapa -> emoji de respaldo */ });
+}
+
+function mapFilaADatos(f, mapaClase, mapaSub) {
+  const desc = f['Descripcion'] || '';
+  if (!desc) return null;
+  // Columnas reales del Sheet: Precio, Existencia, Stock, Activo, Destacado, ClaseSubClase (ID)
+  const precio = Number(f['Precio'] !== undefined ? f['Precio'] : f['PrecioVenta']) || 0;
+  const exist = (f['Existencia'] !== undefined && f['Existencia'] !== null) ? f['Existencia'] : f['Stock'];
+  const stock = Number(exist) || 0;
+  const activo = f['Activo'] !== undefined ? f['Activo'] : 1;
+  const dest = f['Destacado'] !== undefined ? f['Destacado'] : 0;
+  const img = imgAUrl(f['Imagen'] || f['Imagen2'] || '');
+  // ClaseSubClase es un ID numérico -> resolver contra tablas Clase / Subclase
+  const idRef = f['ClaseSubClase'];
+  const subInfo = (mapaSub && mapaSub[idRef]) || null;
+  let sub = '', cat = 'General';
+  if (subInfo) {
+    sub = subInfo.desc || '';
+    cat = (mapaClase && mapaClase[subInfo.idClase]) || sub || 'General';
+  } else if (mapaClase && mapaClase[idRef]) {
+    cat = mapaClase[idRef];
+  }
+  return {
+    id: f['idArticulo'] || desc,
+    cat: cat, sub: sub, clase: cat, subclase: sub,
+    desc: desc, nota: f['Nota'] || '',
+    precio: precio, stock: stock,
+    activo: activo, dest: dest, img: img
+  };
+}
+
+function gvizQuery(sheetName) {
+  return new Promise(function (resolve) {
+    if (!DATA_SOURCE.sheetId) { resolve(null); return; }
+    // gviz ignora el parámetro callback y llama a google.visualization.Query.setResponse(...)
+    window.google = window.google || { visualization: {} };
+    window.google.visualization.Query = {
+      setResponse: function (resp) {
+        try {
+          if (resp && resp.status === 'ok' && resp.table && resp.table.rows) {
+            const headers = (resp.table.cols || []).map(function (c) { return c.label || c.id; });
+            const rows = resp.table.rows;
+            const filas = [];
+            for (var i = 0; i < rows.length; i++) {
+              // gviz entrega cada fila como { c: [ {v:...}, null, ... ] }
+              const celda = (rows[i] && rows[i].c) ? rows[i].c : [];
+              const f = {};
+              headers.forEach(function (h, idx) {
+                const cell = celda[idx];
+                f[h] = (cell && typeof cell === 'object' && 'v' in cell) ? cell.v : cell;
+              });
+              filas.push(f);
+            }
+            resolve(filas);
+          } else { resolve(null); }
+        } catch (e) { resolve(null); }
+      }
+    };
+    const script = document.createElement('script');
+    script.src = 'https://docs.google.com/spreadsheets/d/' + DATA_SOURCE.sheetId +
+      '/gviz/tq?tqx=out:json&headers=1&sheet=' + encodeURIComponent(sheetName);
+    document.head.appendChild(script);
+    setTimeout(function () { resolve(null); }, 15000);
+  });
+}
+
+function cargarDatos() {
+  // Secuencial: gviz usa una única función global setResponse; en parálelo se pisarían
+  return cargarMapaImagenes()
+    .then(function () { return gvizQuery('Clase'); })
+    .then(function (filasClase) {
+      return gvizQuery('Subclase').then(function (filasSub) {
+        return { filasClase: filasClase, filasSub: filasSub };
+      });
+    })
+    .then(function (ctx) {
+      return gvizQuery('Articulos').then(function (filasArt) {
+        ctx.filasArt = filasArt;
+        return ctx;
+      });
+    })
+    .then(function (ctx) {
+      const filasArt = ctx.filasArt;
+      if (!filasArt || !filasArt.length) return null;
+      const mapaClase = {}, mapaSub = {};
+      (ctx.filasClase || []).forEach(function (c) {
+        if (c['IdClase'] !== undefined) mapaClase[c['IdClase']] = c['Descripcion'];
+      });
+      (ctx.filasSub || []).forEach(function (s) {
+        if (s['IdSubClase'] !== undefined) mapaSub[s['IdSubClase']] = { desc: s['Descripcion'], idClase: s['IdClase'] };
+      });
+      const prods = [];
+      filasArt.forEach(function (f) {
+        const p = mapFilaADatos(f, mapaClase, mapaSub);
+        if (p) prods.push(p);
+      });
+      return prods;
+    })
+    .catch(function () { return null; })
+    .then(function (prods) {
+      if (prods && prods.length) { PRODUCTOS = prods; }
+      else { PRODUCTOS = CATALOG.map(function (p) { return Object.assign({}, p); }); }
+    });
+}
+
+const CATALOG = [
+  { id:'169',  cat:'Joyería',    sub:'Perlas',       desc:'26024 JOYAS CAPILARES 069', nota:'069 PERLAS',                                     precio:65,   costo:38.7,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'8',    cat:'Joyería',    sub:'Extensiones', desc:'89187 PAQUETE DE EXTENSIONES', nota:'MULTICOLOR 9 PIEZAS, 3 DIFERENTES MEDIDAS', precio:142,  costo:83.7,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'1',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA DE PELO ELASTICA ANCHA', nota:'292 ESTILO BOHEMIO',                     precio:70,   costo:42.74, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/1.Imagen.223134.jpg' },
+  { id:'2',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA SPORTS YOGA',             nota:'Rosa red',                                    precio:60,   costo:31.98, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/2.Imagen.223204.jpg' },
+  { id:'5',    cat:'Ropa',       sub:'Bandas',      desc:'DIADEMA CON ESTAMPADO DE MARIPOSA', nota:'DIADEMA ANUDADA ELASTICA',              precio:70,   costo:43.47, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/5.Imagen.223628.jpg' },
+  { id:'43',   cat:'Accesorios', sub:'Bolsos',      desc:'851-85 BOLSO CAFE',             nota:'CAFE 32*11*28',                               precio:640,  costo:439,   existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'337',  cat:'Ropa',       sub:'Vestidos',    desc:'1015324 HOLLY LAND TM',        nota:'MEDIANO NEGRO/BLANCO',                       precio:255,  costo:115,   existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/18.Imagen.135124.jpg' },
+  { id:'140',  cat:'Belleza',    sub:'Labiales',    desc:'20024 LABIAL SUPERSTAY VINIL 145', nota:'145 ROGUE',                               precio:297,  costo:178.13, existencia:1, activo:1, dest:1, stock:1,  img:'' },
+  { id:'152',  cat:'Belleza',    sub:'Iluminadores',desc:'20230 ILUMINADOR GOTA DE SEDA COBRE', nota:'7VA COBRE BRILLANTE',                   precio:109,  costo:45.36, existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'170',  cat:'Belleza',    sub:'Serums',      desc:'27006 SERUM CAPILAR',           nota:'ACIDO HIALURONICO+BIOTINA',                  precio:153,  costo:90,    existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'179',  cat:'Belleza',    sub:'Labiales',    desc:'35220 (15) Q64 LOVER',          nota:'(15) LOVER Q64',                              precio:286,  costo:189.73, existencia:1,  activo:1, dest:1, stock:1,  img:'' }
+];
+let PRODUCTOS = CATALOG.map(function (p) { return Object.assign({}, p); });
+
+const EMOJI = { Joyería: '💍', Ropa: '👕', Accesorios: '👜', Belleza: '💄', General: '🛍️' };
+
+function stockOf(p) {
+  const raw = (p.existenciaReal !== undefined && p.existenciaReal !== null && p.existenciaReal !== '')
+    ? p.existenciaReal
+    : (p.stock !== undefined && p.stock !== null && p.stock !== '')
+      ? p.stock
+      : (p.existencia !== undefined ? p.existencia : 0);
+  const s = Number(raw);
+  return isNaN(s) ? 0 : Math.max(0, Math.floor(s));
+}
+function precioOf(p) {
+  const v = (p.PrecioVenta !== undefined && p.PrecioVenta !== null && p.PrecioVenta !== '') ? p.PrecioVenta : p.precio;
+  return Number(v) || 0;
+}
+function activoOf(p) {
+  const v = (p.Activo !== undefined && p.Activo !== null && p.Activo !== '') ? p.Activo : p.activo;
+  return v === true || v === 1 || v === 'TRUE';
+}
+function destOf(p) {
+  const v = (p.Destacado !== undefined && p.Destacado !== null && p.Destacado !== '') ? p.Destacado : p.dest;
+  return v === true || v === 1 || v === 'TRUE';
+}
+function badgeOf(p) {
+  const s = stockOf(p);
+  if (s <= 0) return { cls: 'out', label: 'Agotado' };
+  if (s <= 3) return { cls: 'low', label: 'Quedan ' + s };
+  return { cls: 'ok', label: 'Disponible' };
+}
+function waUrl(p) {
+  return 'https://wa.me/?text=' + encodeURIComponent(
+    'Hola, quiero comprar: ' + p.desc + (p.nota ? ' - ' + p.nota : '') + '. Precio: $' + precioOf(p).toFixed(0) + '. En Libas'
+  );
+}
+function cardHTML(p) {
+  const b = badgeOf(p);
+  const precio = precioOf(p);
+  const emoji = EMOJI[p.cat] || '🛍️';
+  const src = imgAUrl(p.img);
+  const img = src
+    ? '<div class="img"><img src="' + src + '" alt="' + p.desc + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.textContent=\'' + emoji + '\'" /></div>'
+    : '<div class="img">' + emoji + '</div>';
+  const btn = b.label === 'Agotado'
+    ? '<button class="btn-wa disabled" disabled>Agotado</button>'
+    : '<a class="btn-wa" href="' + waUrl(p) + '" target="_blank" rel="noopener">Comprar por WhatsApp</a>';
+  return '<div class="card">' + img + '<div class="body">' +
+    '<div class="name">' + p.desc + '</div>' +
+    '<div class="cat">' + (p.cat || 'General') + (p.nota ? ' · ' + p.nota : '') + '</div>' +
+    '<div class="row"><span class="price">$' + precio.toFixed(0) + '</span><span class="badge ' + b.cls + '">' + b.label + '</span></div>' +
+    btn +
+    '</div></div>';
+}
+function available() {
+  // MVP: solo artículos activos, con existencia (stock > 0) y precio de venta
+  return PRODUCTOS.filter(p => activoOf(p) && precioOf(p) > 0 && stockOf(p) > 0);
+}
+function render() {
+  const avail = available();
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  let list = avail;
+  if (q) list = list.filter(p => (p.desc || '').toLowerCase().includes(q));
+  if (claseFiltro) list = list.filter(p => (p.clase || p.cat || '') === claseFiltro);
+  if (activeSubclase) list = list.filter(p => (p.subclase || '') === activeSubclase);
+
+  // Poblar comboboxes con las clases/subclases reales de los articulos disponibles
+  const comboClase = document.getElementById('comboClase');
+  const comboSubclase = document.getElementById('comboSubclase');
+  const clases = [...new Set(avail.map(p => p.clase || p.cat || 'General'))].sort();
+  const subclases = [...new Set(avail.map(p => p.subclase).filter(Boolean))].sort();
+  comboClase.innerHTML = '<option value="">Todas las clases</option>' + clases.map(c => '<option value="' + c + '"' + (claseFiltro === c ? ' selected' : '') + '>' + c + '</option>').join('');
+  comboSubclase.innerHTML = '<option value="">Todas las subclases</option>' + subclases.map(s => '<option value="' + s + '"' + (activeSubclase === s ? ' selected' : '') + '>' + s + '</option>').join('');
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = list.length
+    ? list.map(cardHTML).join('')
+    : '<div class="empty">Sin productos que mostrar.</div>';
+}
+
+const chipsWrap = document.getElementById('chips');
+let chipEls = [];
+function buildChips() {
+  chipsWrap.innerHTML = '';
+  chipEls = [];
+  const cats = [...new Set(PRODUCTOS.map(p => p.cat || 'General'))].sort();
+  const chips = ['Todos'].concat(cats);
+  chips.forEach(c => {
+    const s = document.createElement('span');
+    s.className = 'chip' + (activeChip === c ? ' active' : '');
+    s.dataset.cat = c;
+    s.textContent = c;
+    s.addEventListener('click', () => {
+      activeChip = c;
+      chipEls.forEach(x => x.classList.remove('active'));
+      s.classList.add('active');
+      claseFiltro = (c === 'Todos') ? '' : c;
+      document.getElementById('comboClase').value = (c === 'Todos') ? '' : c;
+      render();
+    });
+    chipEls.push(s);
+    chipsWrap.appendChild(s);
+  });
+}
+
+document.getElementById('comboClase').addEventListener('change', function () {
+  claseFiltro = this.value;
+  // sincronizar chip activo
+  chipEls.forEach(x => {
+    const isActive = (x.dataset.cat === 'Todos') ? (claseFiltro === '') : (x.dataset.cat === claseFiltro);
+    x.classList.toggle('active', isActive);
+  });
+  activeChip = (claseFiltro === '') ? 'Todos' : claseFiltro;
+  render();
+});
+document.getElementById('comboSubclase').addEventListener('change', function () {
+  activeSubclase = this.value;
+  render();
+});
+document.getElementById('search').addEventListener('input', render);
+
+cargarDatos().then(function () { buildChips(); render(); });
+</script>
+</body>
+
+</html>
