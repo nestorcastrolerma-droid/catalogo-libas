@@ -51,7 +51,7 @@
   main { padding: 14px 14px 90px; }
   .filters { display: flex; gap: 8px; margin-bottom: 4px; }
   .filters select {
-    flex: 1;
+    flex: 1; min-width: 0;
     padding: 8px 10px;
     border-radius: 10px;
     border: 1px solid #e5ddd2;
@@ -99,8 +99,11 @@
   .foot {
     position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
     width: 100%; max-width: 430px; background: #fff; border-top: 1px solid #ecd0d6;
-    padding: 10px 14px; font-size: 11px; color: #a84e5c; text-align: center;
+    padding: 6px 14px; font-size: 11px; color: #a84e5c;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
+  .foot .dev { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: #6b5b4d; text-align: right; line-height: 1.25; }
+  .foot .dev img { height: 44px; width: auto; display: block; }
   .empty { text-align: center; color: #9a8a7a; font-size: 13px; padding: 40px 0; }
 </style>
 </head>
@@ -128,16 +131,16 @@
     <div class="grid" id="grid"></div>
   </main>
 
-  <div class="foot">🧁 Libas · Pedidos y existencias en tiempo real</div>
+  <div class="foot">
+    <span>🧁 Libas · Pedidos por WhatsApp</span>
+    <span class="dev"><span>Desarrollado por<br><b>Casa del Código</b></span><img src="casa-del-codigo.png" alt="Logo de Casa del Código"></span>
+  </div>
 </div>
 
 <script>
 /* ============================================================
-   CATÁLOGO — Conectado al inventario (Google Sheet: PuntoVenta / Articulos)
-   Estructura real de columnas (AppSheet → Google Sheets):
-   idArticulo, CodigoBarras, Descripcion, Nota, Talla, ClaseSubClase,
-   Precio, Costo, Existencia, Imagen, Imagen2, CatalagoPDF, Activo, Fecha,
-   Destacado, Stock, ..., ExistenciaReal, ..., TotalVendido, ...
+   CATÁLOGO — lee el Sheet público "Catalogo Libas Publico" (hoja Catalogo),
+   generado por apps-script/CatalogoPublico.gs. Sin costos ni datos de clientes.
    ============================================================ */
 let activeChip = 'Todos';
 let claseFiltro = '';
@@ -146,7 +149,7 @@ let activeSubclase = '';
 /* FUENTE DE DATOS: Google Sheet (modo google-sheet) o catálogo local */
 const DATA_SOURCE = {
   mode: 'google-sheet',
-  sheetId: '1oye9YvfaW9RtW4k2Tg1IhM7sHsIgeR2xAMnhvtKPWvw'
+  sheetId: '1wL0J8CjUBA6PCCIr3WxwSfwJXC2uRTKLoKvPDIQ0AYA' // Sheet público (nunca el de PuntoVenta)
 };
 
 /* MAPA DE IMAGENES: nombre de archivo -> fileId de Google Drive (carpeta PuntoVentaLibas/Articulos_Images) */
@@ -166,32 +169,18 @@ function cargarMapaImagenes() {
     .catch(function () { /* sin mapa -> emoji de respaldo */ });
 }
 
-function mapFilaADatos(f, mapaClase, mapaSub) {
+function mapFilaADatos(f) {
   const desc = f['Descripcion'] || '';
   if (!desc) return null;
-  // Columnas reales del Sheet: Precio, Existencia, Stock, Activo, Destacado, ClaseSubClase (ID)
-  const precio = Number(f['Precio'] !== undefined ? f['Precio'] : f['PrecioVenta']) || 0;
-  const exist = (f['Existencia'] !== undefined && f['Existencia'] !== null) ? f['Existencia'] : f['Stock'];
-  const stock = Number(exist) || 0;
-  const activo = f['Activo'] !== undefined ? f['Activo'] : 1;
-  const dest = f['Destacado'] !== undefined ? f['Destacado'] : 0;
-  const img = imgAUrl(f['Imagen'] || f['Imagen2'] || '');
-  // ClaseSubClase es un ID numérico -> resolver contra tablas Clase / Subclase
-  const idRef = f['ClaseSubClase'];
-  const subInfo = (mapaSub && mapaSub[idRef]) || null;
-  let sub = '', cat = 'General';
-  if (subInfo) {
-    sub = subInfo.desc || '';
-    cat = (mapaClase && mapaClase[subInfo.idClase]) || sub || 'General';
-  } else if (mapaClase && mapaClase[idRef]) {
-    cat = mapaClase[idRef];
-  }
+  const cat = f['Clase'] || 'General', sub = f['Subclase'] || '';
   return {
     id: f['idArticulo'] || desc,
     cat: cat, sub: sub, clase: cat, subclase: sub,
     desc: desc, nota: f['Nota'] || '',
-    precio: precio, stock: stock,
-    activo: activo, dest: dest, img: img
+    precio: Number(f['Precio']) || 0,
+    stock: Number(f['Existencia']) || 0, // ya es la existencia real
+    activo: 1, // el Sheet público solo contiene artículos activos
+    dest: f['Destacado'], img: imgAUrl(f['Imagen'])
   };
 }
 
@@ -231,56 +220,28 @@ function gvizQuery(sheetName) {
 }
 
 function cargarDatos() {
-  // Secuencial: gviz usa una única función global setResponse; en parálelo se pisarían
   return cargarMapaImagenes()
-    .then(function () { return gvizQuery('Clase'); })
-    .then(function (filasClase) {
-      return gvizQuery('Subclase').then(function (filasSub) {
-        return { filasClase: filasClase, filasSub: filasSub };
-      });
-    })
-    .then(function (ctx) {
-      return gvizQuery('Articulos').then(function (filasArt) {
-        ctx.filasArt = filasArt;
-        return ctx;
-      });
-    })
-    .then(function (ctx) {
-      const filasArt = ctx.filasArt;
-      if (!filasArt || !filasArt.length) return null;
-      const mapaClase = {}, mapaSub = {};
-      (ctx.filasClase || []).forEach(function (c) {
-        if (c['IdClase'] !== undefined) mapaClase[c['IdClase']] = c['Descripcion'];
-      });
-      (ctx.filasSub || []).forEach(function (s) {
-        if (s['IdSubClase'] !== undefined) mapaSub[s['IdSubClase']] = { desc: s['Descripcion'], idClase: s['IdClase'] };
-      });
-      const prods = [];
-      filasArt.forEach(function (f) {
-        const p = mapFilaADatos(f, mapaClase, mapaSub);
-        if (p) prods.push(p);
-      });
-      return prods;
-    })
-    .catch(function () { return null; })
+    .then(function () { return gvizQuery('Catalogo'); })
+    .then(function (filas) { return (filas || []).map(mapFilaADatos).filter(Boolean); })
+    .catch(function () { return []; })
     .then(function (prods) {
-      if (prods && prods.length) { PRODUCTOS = prods; }
+      if (prods.length) { PRODUCTOS = prods; }
       else { PRODUCTOS = CATALOG.map(function (p) { return Object.assign({}, p); }); }
     });
 }
 
 const CATALOG = [
-  { id:'169',  cat:'Joyería',    sub:'Perlas',       desc:'26024 JOYAS CAPILARES 069', nota:'069 PERLAS',                                     precio:65,   costo:38.7,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
-  { id:'8',    cat:'Joyería',    sub:'Extensiones', desc:'89187 PAQUETE DE EXTENSIONES', nota:'MULTICOLOR 9 PIEZAS, 3 DIFERENTES MEDIDAS', precio:142,  costo:83.7,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
-  { id:'1',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA DE PELO ELASTICA ANCHA', nota:'292 ESTILO BOHEMIO',                     precio:70,   costo:42.74, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/1.Imagen.223134.jpg' },
-  { id:'2',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA SPORTS YOGA',             nota:'Rosa red',                                    precio:60,   costo:31.98, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/2.Imagen.223204.jpg' },
-  { id:'5',    cat:'Ropa',       sub:'Bandas',      desc:'DIADEMA CON ESTAMPADO DE MARIPOSA', nota:'DIADEMA ANUDADA ELASTICA',              precio:70,   costo:43.47, existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/5.Imagen.223628.jpg' },
-  { id:'43',   cat:'Accesorios', sub:'Bolsos',      desc:'851-85 BOLSO CAFE',             nota:'CAFE 32*11*28',                               precio:640,  costo:439,   existencia:1,  activo:1, dest:1, stock:1,  img:'' },
-  { id:'337',  cat:'Ropa',       sub:'Vestidos',    desc:'1015324 HOLLY LAND TM',        nota:'MEDIANO NEGRO/BLANCO',                       precio:255,  costo:115,   existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/18.Imagen.135124.jpg' },
-  { id:'140',  cat:'Belleza',    sub:'Labiales',    desc:'20024 LABIAL SUPERSTAY VINIL 145', nota:'145 ROGUE',                               precio:297,  costo:178.13, existencia:1, activo:1, dest:1, stock:1,  img:'' },
-  { id:'152',  cat:'Belleza',    sub:'Iluminadores',desc:'20230 ILUMINADOR GOTA DE SEDA COBRE', nota:'7VA COBRE BRILLANTE',                   precio:109,  costo:45.36, existencia:1,  activo:1, dest:1, stock:1,  img:'' },
-  { id:'170',  cat:'Belleza',    sub:'Serums',      desc:'27006 SERUM CAPILAR',           nota:'ACIDO HIALURONICO+BIOTINA',                  precio:153,  costo:90,    existencia:1,  activo:1, dest:1, stock:1,  img:'' },
-  { id:'179',  cat:'Belleza',    sub:'Labiales',    desc:'35220 (15) Q64 LOVER',          nota:'(15) LOVER Q64',                              precio:286,  costo:189.73, existencia:1,  activo:1, dest:1, stock:1,  img:'' }
+  { id:'169',  cat:'Joyería',    sub:'Perlas',       desc:'26024 JOYAS CAPILARES 069', nota:'069 PERLAS',                                     precio:65,   existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'8',    cat:'Joyería',    sub:'Extensiones', desc:'89187 PAQUETE DE EXTENSIONES', nota:'MULTICOLOR 9 PIEZAS, 3 DIFERENTES MEDIDAS', precio:142,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'1',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA DE PELO ELASTICA ANCHA', nota:'292 ESTILO BOHEMIO',                     precio:70,   existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/1.Imagen.223134.jpg' },
+  { id:'2',    cat:'Ropa',       sub:'Bandas',      desc:'BANDA SPORTS YOGA',             nota:'Rosa red',                                    precio:60,   existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/2.Imagen.223204.jpg' },
+  { id:'5',    cat:'Ropa',       sub:'Bandas',      desc:'DIADEMA CON ESTAMPADO DE MARIPOSA', nota:'DIADEMA ANUDADA ELASTICA',              precio:70,   existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/5.Imagen.223628.jpg' },
+  { id:'43',   cat:'Accesorios', sub:'Bolsos',      desc:'851-85 BOLSO CAFE',             nota:'CAFE 32*11*28',                               precio:640,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'337',  cat:'Ropa',       sub:'Vestidos',    desc:'1015324 HOLLY LAND TM',        nota:'MEDIANO NEGRO/BLANCO',                       precio:255,  existencia:1,  activo:1, dest:1, stock:1,  img:'Articulos_Images/18.Imagen.135124.jpg' },
+  { id:'140',  cat:'Belleza',    sub:'Labiales',    desc:'20024 LABIAL SUPERSTAY VINIL 145', nota:'145 ROGUE',                               precio:297,  existencia:1, activo:1, dest:1, stock:1,  img:'' },
+  { id:'152',  cat:'Belleza',    sub:'Iluminadores',desc:'20230 ILUMINADOR GOTA DE SEDA COBRE', nota:'7VA COBRE BRILLANTE',                   precio:109,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'170',  cat:'Belleza',    sub:'Serums',      desc:'27006 SERUM CAPILAR',           nota:'ACIDO HIALURONICO+BIOTINA',                  precio:153,  existencia:1,  activo:1, dest:1, stock:1,  img:'' },
+  { id:'179',  cat:'Belleza',    sub:'Labiales',    desc:'35220 (15) Q64 LOVER',          nota:'(15) LOVER Q64',                              precio:286,  existencia:1,  activo:1, dest:1, stock:1,  img:'' }
 ];
 let PRODUCTOS = CATALOG.map(function (p) { return Object.assign({}, p); });
 
@@ -313,8 +274,10 @@ function badgeOf(p) {
   if (s <= 3) return { cls: 'low', label: 'Quedan ' + s };
   return { cls: 'ok', label: 'Disponible' };
 }
+/* WhatsApp que recibe los pedidos: 52 (México) + 10 dígitos */
+const WHATSAPP = '526471087852';
 function waUrl(p) {
-  return 'https://wa.me/?text=' + encodeURIComponent(
+  return 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(
     'Hola, quiero comprar: ' + p.desc + (p.nota ? ' - ' + p.nota : '') + '. Precio: $' + precioOf(p).toFixed(0) + '. En Libas'
   );
 }
